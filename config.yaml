@@ -54,6 +54,8 @@ exclude:
 # A topic belongs to a group if ANY of: its category is listed, it has a listed tag,
 # or its title matches a listed regex (case-insensitive).
 # search_queries are run as Discourse searches: "<query> in:title order:latest".
+# require_team: true drops topics that don't name a team (a number in the title that isn't a
+# year, or an frcNNNN tag), such as general discussions about build threads.
 groups:
   - name: ri3d
     channel_env: RI3D_CHANNEL_ID
@@ -71,6 +73,7 @@ groups:
 
   - name: build
     channel_env: BUILD_CHANNEL_ID
+    require_team: true
     categories:
       - "FRC Open Alliance"
     tags:

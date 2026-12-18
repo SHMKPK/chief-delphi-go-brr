@@ -18,6 +18,8 @@ class Group:
     tags: list[str]
     title_patterns: list[re.Pattern]
     search_queries: list[str]
+    # Only mirror topics that name a team (number in the title or an frcNNNN tag).
+    require_team: bool = False
 
 
 @dataclass
@@ -81,6 +83,7 @@ def build_rules(raw: dict) -> Rules:
             tags=[t.lower() for t in g.get("tags") or []],
             title_patterns=_patterns(g.get("title_patterns")),
             search_queries=list(g.get("search_queries") or []),
+            require_team=bool(g.get("require_team", False)),
         )
         for g in raw["groups"]
     ]

@@ -113,6 +113,9 @@ to catch up. After that, each run only posts what is new.
      categories, tagged `ftc`, or with "FTC" in the title. A thread whose title also says "FRC"
      is kept, such as a combined "FRC 12062 & FTC 32539" thread. See the `exclude:` block in
      `config.yaml`.
+   - BUILD topics must name a team (`require_team: true`): a number in the title that isn't a
+     year, such as "FRC 1710" or "2102", or an `frcNNNN` tag. This drops discussions *about*
+     build threads. RI3D topics are exempt, since RI3D groups usually aren't numbered teams.
    - Titles matching `^About the .* category$` are skipped.
 3. **Mirroring.** Topics already in `state.json` go first, then new topics oldest first. A new
    topic gets a parent message, then every post as a threaded reply. After new replies, the parent

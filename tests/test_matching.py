@@ -216,6 +216,38 @@ def test_ftc_inside_a_word_is_not_excluded():
     assert not is_excluded("Loftc 2027 Build Thread", [], None, RULES)
 
 
+# --- BUILD topics must name a team -------------------------------------------
+
+@pytest.mark.parametrize(
+    "title, tags",
+    [
+        ('The "How to make an interesting 2027 build thread" thread', []),
+        ("2027 Build Thread Tips and Tricks", ["build-blog"]),
+        ("Open Alliance 2027 kickoff plans", ["openalliance", "2027"]),
+    ],
+)
+def test_build_topics_without_a_team_dropped(title, tags):
+    assert classify(title, tags, "General Forum", RULES) == "build"
+    assert match_topic(title, tags, "General Forum", RECENT, RULES) is None
+
+
+@pytest.mark.parametrize(
+    "title, tags",
+    [
+        ("Quasics 2656 | 2027 Build Thread", []),
+        ("FRC Team 342, The Burning Magnetos | 2027 Build Thread", []),
+        ("Cyber Sailors 2027 Build Thread", ["frc8626"]),  # team only in the tag
+    ],
+)
+def test_build_topics_with_a_team_kept(title, tags):
+    assert match_topic(title, tags, "FRC Open Alliance", RECENT, RULES) == "build"
+
+
+def test_ri3d_topics_do_not_need_a_team():
+    assert match_topic("Ri3D at LSSU 2027 Build Thread", [], None, RECENT, RULES) == "ri3d"
+    assert match_topic("AndyMark 2027 Showcase - Ri3D / Kitbot Scrimmage", [], None, RECENT, RULES) == "ri3d"
+
+
 # --- skip rules -----------------------------------------------------------
 
 def test_about_category_topic_skipped():

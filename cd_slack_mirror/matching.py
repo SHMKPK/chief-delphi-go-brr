@@ -82,7 +82,13 @@ def match_topic(
         return None
     if not year_allowed(title, names, created_at, rules):
         return None
+    if _group(rules, group).require_team and extract_team(title, names, rules) is None:
+        return None  # e.g. a discussion *about* build threads rather than a team's thread
     return group
+
+
+def _group(rules: Rules, name: str) -> Group:
+    return next(g for g in rules.groups if g.name == name)
 
 
 _FRC_TAG_RE = re.compile(r"^frc(\d{1,5})$", re.IGNORECASE)
