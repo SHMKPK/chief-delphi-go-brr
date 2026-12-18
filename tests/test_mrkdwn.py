@@ -1,4 +1,4 @@
-from cd_slack_mirror.formatting import reply_text
+from cd_slack_mirror.formatting import parent_text, reply_text, slack_date, slack_datetime
 from cd_slack_mirror.mrkdwn import first_image_url, html_to_mrkdwn, truncate
 
 BASE = "https://www.chiefdelphi.com"
@@ -86,8 +86,34 @@ def test_reply_text_layout():
         "cooked": '<p>Day one done.</p><div class="lightbox-wrapper"><a class="lightbox" href="/uploads/x.png"><img src="/uploads/x_s.png"></a></div>',
     }
     assert reply_text(post, 526004, "ri3d-at-lssu-2027-build-thread", BASE, 1500) == (
-        "*Ada T* (@cmdada) · 2026-11-09 00:13 UTC\n"
+        "*Ada T* (@cmdada) · <!date^1794183214^{date_short_pretty} at {time}|2026-11-09 00:13 UTC>\n"
         "Day one done.\n"
         "https://www.chiefdelphi.com/uploads/x.png\n"
         "<https://www.chiefdelphi.com/t/ri3d-at-lssu-2027-build-thread/526004/3|View post #3 on Chief Delphi>"
     )
+
+
+def test_slack_dates_render_in_reader_time_zone_with_utc_fallback():
+    assert slack_datetime("2026-11-09T00:13:34.104Z") == (
+        "<!date^1794183214^{date_short_pretty} at {time}|2026-11-09 00:13 UTC>"
+    )
+    assert slack_date("2026-11-09T00:13:34.104Z") == "<!date^1794183214^{date_short}|2026-11-09>"
+
+
+def test_parent_title_keeps_pipe_lookalike():
+    topic = {
+        "id": 526540, "slug": "9277-sparkans", "title": "9277 Sparkans | 2027 Build Thread | Open Alliance",
+        "tags": [], "created_at": "2026-11-30T18:16:38Z", "last_posted_at": "2026-12-16T21:22:49Z",
+        "posts_count": 7, "highest_post_number": 7,
+    }
+    first_line = parent_text(topic, BASE, "FRC Open Alliance", "9277").splitlines()[0]
+    assert first_line == (
+        "*<https://www.chiefdelphi.com/t/9277-sparkans/526540|"
+        "9277 Sparkans \u01c0 2027 Build Thread \u01c0 Open Alliance>*"
+    )
+    assert first_line.count("|") == 1  # only the separator Slack expects
+
+
+def test_body_link_label_with_pipe():
+    html = '<p><a href="https://x.org/a">A | B</a></p>'
+    assert html_to_mrkdwn(html, BASE) == "<https://x.org/a|A \u01c0 B>"

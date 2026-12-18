@@ -16,8 +16,13 @@ def escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _link_label(text: str) -> str:
-    return text.replace("|", "/").replace(">", "&gt;").replace("<", "&lt;").strip()
+# "|" ends the URL part of a Slack <url|label> link, so labels use a look-alike character.
+PIPE_LOOKALIKE = "\u01c0"  # ǀ
+
+
+def link_label(text: str) -> str:
+    """Make already-escaped text safe to use as the label of a Slack <url|label> link."""
+    return text.replace("|", PIPE_LOOKALIKE).replace(">", "&gt;").replace("<", "&lt;").strip()
 
 
 def _wrap(marker: str, inner: str) -> str:
@@ -126,7 +131,7 @@ class _Converter:
         url = self.abs_url(href)
         if not text or text == url or text == escape(url):
             return f"<{url}>"
-        return f"<{url}|{_link_label(text)}>"
+        return f"<{url}|{link_label(text)}>"
 
     def discourse_quote(self, node: Tag) -> str:
         title = node.find(class_="title")
@@ -144,7 +149,7 @@ class _Converter:
         label = heading.get_text(" ", strip=True) if heading else ""
         if not url.strip("/"):
             return ""
-        return f"\n<{url}|{_link_label(escape(label))}>\n" if label else f"\n<{url}>\n"
+        return f"\n<{url}|{link_label(escape(label))}>\n" if label else f"\n<{url}>\n"
 
     def list(self, node: Tag, ordered: bool) -> str:
         items = [c for c in node.children if isinstance(c, Tag) and c.name == "li"]

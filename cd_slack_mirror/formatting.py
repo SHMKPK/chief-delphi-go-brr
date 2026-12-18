@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .config import parse_date
 from .matching import tag_names
-from .mrkdwn import escape, first_image_url, html_to_mrkdwn, truncate
+from .mrkdwn import escape, first_image_url, html_to_mrkdwn, link_label, truncate
 
 
 def fmt_datetime(value: str) -> str:
@@ -15,16 +15,28 @@ def fmt_date(value: str) -> str:
     return parse_date(value).strftime("%Y-%m-%d")
 
 
+def _unix(value: str) -> int:
+    return int(parse_date(value).timestamp())
+
+
+# Slack renders <!date^...> in each reader's own time zone; the text after "|" is the
+# fallback for places that can't (notifications, some integrations).
+def slack_datetime(value: str) -> str:
+    """e.g. "Jun 4, 2026 at 4:13 PM" (or "Today at …") in the reader's time zone."""
+    return f"<!date^{_unix(value)}^{{date_short_pretty}} at {{time}}|{fmt_datetime(value)}>"
+
+
+def slack_date(value: str) -> str:
+    """e.g. "May 3, 2026" in the reader's time zone."""
+    return f"<!date^{_unix(value)}^{{date_short}}|{fmt_date(value)}>"
+
+
 def topic_url(base_url: str, slug: str, topic_id: int) -> str:
     return f"{base_url}/t/{slug}/{topic_id}"
 
 
 def post_url(base_url: str, slug: str, topic_id: int, post_number: int) -> str:
     return f"{base_url}/t/{slug}/{topic_id}/{post_number}"
-
-
-def _label(text: str) -> str:
-    return escape(text).replace("|", "/")
 
 
 def parent_text(topic: dict, base_url: str, category_name: str | None, team: str | None,
@@ -40,11 +52,11 @@ def parent_text(topic: dict, base_url: str, category_name: str | None, team: str
         posts_line += f" (mirrored through #{mirrored_through}; more on the next run)"
 
     return "\n".join([
-        f"*<{url}|{_label(topic['title'])}>*",
+        f"*<{url}|{link_label(escape(topic['title']))}>*",
         f"*Team:* {escape(team or '—')}   *Category:* {escape(category_name or '—')}",
         f"*Tags:* {escape(tags)}",
-        f"*Created:* {fmt_date(topic['created_at'])}",
-        f"{posts_line}   *Latest activity:* {fmt_datetime(latest)}",
+        f"*Created:* {slack_date(topic['created_at'])}",
+        f"{posts_line}   *Latest activity:* {slack_datetime(latest)}",
     ])
 
 
@@ -58,7 +70,7 @@ def reply_text(post: dict, topic_id: int, slug: str, base_url: str, max_chars: i
     image = first_image_url(cooked, base_url)
     link = post_url(base_url, slug, topic_id, post["post_number"])
 
-    parts = [f"{author} · {fmt_datetime(post['created_at'])}"]
+    parts = [f"{author} · {slack_datetime(post['created_at'])}"]
     if body:
         parts.append(body)
     if image:

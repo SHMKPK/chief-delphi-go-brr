@@ -149,3 +149,67 @@ def test_slack_fatal_error(monkeypatch):
     with pytest.raises(SlackError) as exc:
         slack.post_message("C1", "hi")
     assert exc.value.fatal
+
+
+# --- --topic and --recent ----------------------------------------------------
+
+import pytest  # noqa: E402
+
+from cd_slack_mirror.sync import ConfigError, parse_topic_ref  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "ref, topic_id",
+    [
+        ("526004", 526004),
+        ("https://www.chiefdelphi.com/t/ri3d-at-lssu-2027-build-thread/526004", 526004),
+        ("https://www.chiefdelphi.com/t/ri3d-at-lssu-2027-build-thread/526004/12", 526004),
+        ("https://www.chiefdelphi.com/t/ri3d-at-lssu-2027-build-thread/526004?u=someone", 526004),
+        ("https://www.chiefdelphi.com/t/526004", 526004),
+        ("www.chiefdelphi.com/t/2102-build-thread/521559/", 521559),
+    ],
+)
+def test_parse_topic_ref(ref, topic_id):
+    assert parse_topic_ref(ref) == topic_id
+
+
+def test_parse_topic_ref_rejects_other_links():
+    with pytest.raises(ConfigError):
+        parse_topic_ref("https://www.chiefdelphi.com/c/first/open-alliance/89")
+
+
+def test_recent_posts_only_the_last_n_on_first_sight(tmp_path):
+    topic, posts = make_topic(n_posts=5)
+    syncer, slack, state = make_syncer(tmp_path, topic, posts)
+    syncer.recent = 2
+    syncer.sync_topic(topic, "build")
+    assert len(slack.posted) == 3  # parent + posts 4 and 5
+    assert ["post 4" in slack.posted[1][1], "post 5" in slack.posted[2][1]] == [True, True]
+    assert state.get(100)["last_post_number"] == 5
+
+
+def test_recent_zero_posts_only_the_parent_then_new_posts(tmp_path):
+    topic, posts = make_topic(n_posts=5)
+    syncer, slack, state = make_syncer(tmp_path, topic, posts)
+    syncer.recent = 0
+    syncer.sync_topic(topic, "build")
+    assert len(slack.posted) == 1 and state.get(100)["last_post_number"] == 5
+
+    # Someone posts #6 on Chief Delphi; the next run adds just that reply.
+    topic6, posts6 = make_topic(n_posts=6)
+    syncer2, slack2, _ = make_syncer(tmp_path, topic6, posts6)
+    syncer2.sync_topic(topic6, "build")
+    assert len(slack2.posted) == 1 and "post 6" in slack2.posted[0][1]
+    assert slack2.posted[0][2] == "ts1"  # threaded under the original parent
+    assert "*Posts:* 6" in slack2.updated[-1][2]
+
+
+def test_only_topics_skips_discovery_and_rules(tmp_path):
+    topic, posts = make_topic(n_posts=2, title="Swerve module question")  # matches no group
+    syncer, slack, state = make_syncer(tmp_path, topic, posts)
+    syncer.only_topics = [100]
+    syncer.dc.categories = lambda: [{"id": 89, "name": "FRC Open Alliance"}]
+    syncer.discover = lambda: (_ for _ in ()).throw(AssertionError("should not discover"))
+    stats = syncer.run()
+    assert stats.new_topics == 1 and len(slack.posted) == 3
+    assert slack.posted[0][0] == "CBUILD"

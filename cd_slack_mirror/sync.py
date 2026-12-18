@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import re
 import sys
 from dataclasses import dataclass, field
 
@@ -24,6 +25,17 @@ class ConfigError(RuntimeError):
     pass
 
 
+def parse_topic_ref(ref: str) -> int:
+    """Topic ID from a Chief Delphi link (/t/slug/123, /t/slug/123/45, /t/123) or a bare ID."""
+    ref = ref.strip()
+    if ref.isdigit():
+        return int(ref)
+    m = re.search(r"/t/(?:[^/?#]+/)?(\d+)(?:[/?#]|$)", ref)
+    if not m:
+        raise ConfigError(f"Not a Chief Delphi topic link or ID: {ref!r}")
+    return int(m.group(1))
+
+
 @dataclass
 class Stats:
     candidates: int = 0
@@ -37,8 +49,13 @@ class Stats:
 
 class Syncer:
     def __init__(self, cfg: Config, discourse: Discourse, slack: Slack, state: State,
-                 channels: dict[str, str], max_messages: int):
+                 channels: dict[str, str], max_messages: int,
+                 only_topics: list[int] | None = None, recent: int | None = None):
         self.cfg = cfg
+        # --topic: mirror only these topic IDs, skipping discovery and the matching rules.
+        self.only_topics = only_topics or []
+        # --recent N: on first sight of a topic, post only its last N posts instead of all.
+        self.recent = recent
         self.dc = discourse
         self.slack = slack
         self.state = state
@@ -129,7 +146,7 @@ class Syncer:
             self.stats.deferred_topics += 1
             return
 
-        topic = self.dc.topic(topic_id)
+        topic = listed if "post_stream" in listed else self.dc.topic(topic_id)
         category = self.category_names.get(topic.get("category_id"))
         team = extract_team(topic["title"], topic.get("tags"), self.cfg.rules)
         base = self.cfg.base_url
@@ -139,7 +156,10 @@ class Syncer:
             channel = self.channels[group]
             log.info("New %s topic %s: %s", group, topic_id, topic["title"])
             ts = self._post(channel, parent_text(topic, base, category, team))
-            self.state.set(topic_id, channel, ts, 0)
+            start = 0
+            if self.recent is not None:
+                start = max(0, topic.get("highest_post_number", 0) - self.recent)
+            self.state.set(topic_id, channel, ts, start)
             self.state.save()
             self.stats.new_topics += 1
             entry = self.state.get(topic_id)
@@ -169,7 +189,32 @@ class Syncer:
         if posted:
             log.info("Topic %s: mirrored %d post(s), now through #%d", topic_id, posted, last)
 
+    def run_only_topics(self) -> Stats:
+        self.category_names = {c["id"]: c["name"] for c in self.dc.categories()}
+        for topic_id in self.only_topics:
+            try:
+                topic = self.dc.topic(topic_id)
+                category = self.category_names.get(topic.get("category_id"))
+                group = match_topic(topic["title"], topic.get("tags"), category,
+                                    topic["created_at"], self.cfg.rules)
+                if group is None:
+                    log.info("Topic %s doesn't match the rules; mirroring it anyway (--topic) "
+                             "to the %s channel", topic_id, self.cfg.rules.groups[-1].name)
+                    group = self.cfg.rules.groups[-1].name
+                self.sync_topic(topic, group)
+            except SlackError as exc:
+                if exc.fatal:
+                    raise
+                self.stats.errors += 1
+                log.error("Topic %s: %s", topic_id, exc)
+            except DiscourseError as exc:
+                self.stats.errors += 1
+                log.error("Topic %s: %s", topic_id, exc)
+        return self.stats
+
     def run(self) -> Stats:
+        if self.only_topics:
+            return self.run_only_topics()
         found = self.discover()
         selected = self.select(found)
         log.info("%d candidate topics, %d to consider (%s)", len(found), len(selected),
@@ -207,6 +252,12 @@ def main(argv: list[str] | None = None) -> int:
                     help="print Slack messages instead of sending them; never writes state")
     ap.add_argument("--config", default="config.yaml", help="path to config.yaml")
     ap.add_argument("--max-messages", type=int, help="override slack.max_messages_per_run")
+    ap.add_argument("--topic", action="append", metavar="LINK_OR_ID",
+                    help="mirror only this Chief Delphi topic (repeatable); skips discovery "
+                         "and the matching rules. For testing.")
+    ap.add_argument("--recent", type=int, metavar="N",
+                    help="when a topic is first seen, post only its last N posts instead of "
+                         "the whole history")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args(argv)
 
@@ -217,6 +268,9 @@ def main(argv: list[str] | None = None) -> int:
     cfg = load_config(args.config)
     token = os.environ.get("SLACK_BOT_TOKEN", "").strip()
     try:
+        only_topics = [parse_topic_ref(t) for t in args.topic or []]
+        if args.recent is not None and args.recent < 0:
+            raise ConfigError("--recent must be 0 or more")
         if not token and not args.dry_run:
             raise ConfigError("Environment variable SLACK_BOT_TOKEN is not set")
         channels = resolve_channels(cfg, args.dry_run)
@@ -227,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
             State(cfg.state_file, read_only=args.dry_run),
             channels,
             args.max_messages if args.max_messages is not None else cfg.max_messages_per_run,
+            only_topics=only_topics,
+            recent=args.recent,
         )
         stats = syncer.run()
     except (ConfigError, SlackError) as exc:

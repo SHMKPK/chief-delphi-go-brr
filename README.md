@@ -141,6 +141,27 @@ shows "—".
 - **Re-mirror everything:** delete the Slack messages and reset `state.json` to `{}`.
 - **Run the tests:** `pip install -r requirements-dev.txt && pytest`
 
+## Testing updates with one active thread
+
+To check that new Chief Delphi posts show up as new Slack replies, mirror one busy thread into a
+test channel. Run this from your local copy, using the test channel's ID for both channels:
+
+```bash
+SLACK_BOT_TOKEN=xoxb-... BUILD_CHANNEL_ID=C_TEST_ID RI3D_CHANNEL_ID=C_TEST_ID \
+  python -m cd_slack_mirror --topic https://www.chiefdelphi.com/t/some-thread/12345 --recent 3
+```
+
+- `--topic` mirrors only that thread, skipping discovery and the matching rules. A thread that
+  doesn't match the rules goes to the BUILD channel. Repeat `--topic` for several threads.
+- `--recent 3` posts only the thread's last 3 posts the first time instead of its whole history.
+  `--recent 0` posts just the parent message and then waits for new posts.
+
+After someone posts on Chief Delphi, run the **same command** again. Only the new post should
+appear as a reply, and the parent's post count and latest activity should update.
+
+When you're done, reset the local progress file so these test threads aren't carried forward:
+`git checkout state.json`. Don't commit a `state.json` that has test channels in it.
+
 ## Exit codes
 
 `0` success · `1` finished, but some topics or discovery sources failed (see the log; progress is
