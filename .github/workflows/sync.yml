@@ -1,0 +1,57 @@
+name: Sync Chief Delphi to Slack
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Print messages instead of posting (state is not saved)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+# Never run two syncs at once; a new run waits for the current one to finish.
+concurrency:
+  group: chief-delphi-slack-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Sync
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          BUILD_CHANNEL_ID: ${{ secrets.BUILD_CHANNEL_ID }}
+          RI3D_CHANNEL_ID: ${{ secrets.RI3D_CHANNEL_ID }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: python -m cd_slack_mirror $DRY_RUN
+
+      # Runs even if the sync step failed, so progress made before the failure is kept.
+      - name: Commit state.json
+        if: ${{ always() && !inputs.dry_run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state.json
+          if git diff --cached --quiet; then
+            echo "state.json unchanged"
+            exit 0
+          fi
+          git commit -m "Update sync state [skip ci]"
+          git pull --rebase
+          git push

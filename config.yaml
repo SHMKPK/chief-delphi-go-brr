@@ -1,0 +1,87 @@
+# Chief Delphi -> Slack thread mirror configuration.
+# Every matching rule lives here. Edit freely; no code changes needed.
+
+discourse:
+  base_url: https://www.chiefdelphi.com
+  # Chief Delphi asks automated clients to identify themselves. Put your repo URL here.
+  user_agent: "cd-slack-mirror/1.0 (+https://github.com/SHMKPK/chief-delphi-go-brr; mirrors build threads into Slack)"
+  min_interval_seconds: 1.0       # wait between Chief Delphi requests
+  posts_batch_size: 20            # post IDs per /t/{id}/posts.json request
+  max_pages_per_source: 25        # safety stop for any one listing or search
+
+slack:
+  min_interval_seconds: 1.1       # at most one Slack call per this many seconds
+  max_messages_per_run: 300       # chat.postMessage calls per run (parents + replies)
+  post_text_max_chars: 1500       # post body is cut off near this length
+
+state_file: state.json
+
+# Year filter, applied to every group:
+#   1. include if target_year appears (whole word) in the title or any tag ("2026-2027" counts)
+#   2. else exclude if any year in excluded_years appears (whole word) in the title or any tag
+#   3. else include only if the topic was created on or after cutoff_date AND its title
+#      matches one of no_year_title_patterns (drops general discussions with no year)
+years:
+  target_year: 2027
+  excluded_years: {from: 2015, to: 2026}
+  cutoff_date: "2026-04-01"       # also where discovery stops paginating
+  no_year_title_patterns:         # regexes, case-insensitive; leave empty to turn off
+    - 'build thread'
+    - 'build blog'
+    - '\bri3d\b'
+    - 'robot in 3 days'
+
+# Topics whose title matches any of these are skipped (Discourse category "About" topics).
+skip_title_patterns:
+  - '^About the .* category$'
+
+# Topics are never mirrored if they match ANY of categories / tags / title_patterns here
+# (checked before the group rules), UNLESS the title matches one of unless_title_patterns.
+# Default: drop FTC threads, but keep combined threads like "FRC 12062 & FTC 32539 ...".
+exclude:
+  categories:
+    - "FTC Open Alliance"
+    - "FIRST Tech Challenge"
+  tags:
+    - ftc
+  title_patterns:
+    - '\bFTC\b'
+  unless_title_patterns:
+    - '\bFRC\b'
+
+# Groups are checked in order; the first group that matches wins (RI3D beats BUILD).
+# A topic belongs to a group if ANY of: its category is listed, it has a listed tag,
+# or its title matches a listed regex (case-insensitive).
+# search_queries are run as Discourse searches: "<query> in:title order:latest".
+groups:
+  - name: ri3d
+    channel_env: RI3D_CHANNEL_ID
+    categories:
+      - "Robot in 3 Days (RI3D)"
+    tags:
+      - ri3d
+      - ri3drobotin3days
+    title_patterns:
+      - '\bri3d\b'
+      - 'robot in 3 days'
+    search_queries:
+      - 'ri3d'
+      - '"robot in 3 days"'
+
+  - name: build
+    channel_env: BUILD_CHANNEL_ID
+    categories:
+      - "FRC Open Alliance"
+    tags:
+      - openalliance
+      - build-blog
+    title_patterns:
+      - '\bOA\b'
+      - 'open alliance'
+      - 'build thread'
+      - 'build blog'
+    search_queries:
+      - 'OA'
+      - '"open alliance"'
+      - '"build thread"'
+      - '"build blog"'
