@@ -13,6 +13,7 @@ slack:
   min_interval_seconds: 1.1       # at most one Slack call per this many seconds
   max_messages_per_run: 300       # chat.postMessage calls per run (parents + replies)
   post_text_max_chars: 1500       # post body is cut off near this length
+  max_images_per_post: 4          # images shown in each reply; extras get a "+N more" note
 
 state_file: state.json
 

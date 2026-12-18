@@ -1,5 +1,5 @@
-from cd_slack_mirror.formatting import parent_text, reply_text, slack_date, slack_datetime
-from cd_slack_mirror.mrkdwn import first_image_url, html_to_mrkdwn, truncate
+from cd_slack_mirror.formatting import parent_text, reply_message, slack_date, slack_datetime
+from cd_slack_mirror.mrkdwn import PostImage, html_to_mrkdwn, post_images, truncate
 
 BASE = "https://www.chiefdelphi.com"
 
@@ -38,20 +38,43 @@ def test_emoji_and_mentions():
     assert html_to_mrkdwn(html, BASE) == "Go @bob :tada:"
 
 
-def test_first_image_prefers_lightbox_original():
+def test_post_images_shows_resized_copy_and_links_original():
     html = (
         '<p><img class="emoji" src="/emoji.png"></p>'
         '<div class="lightbox-wrapper"><a class="lightbox" href="/uploads/original/a.png">'
-        '<img src="/uploads/optimized/a_690.png"></a></div>'
+        '<img src="/uploads/optimized/a_690.png" alt="intake"></a></div>'
         '<p><img src="https://example.com/b.png"></p>'
     )
-    assert first_image_url(html, BASE) == "https://www.chiefdelphi.com/uploads/original/a.png"
+    assert post_images(html, BASE) == [
+        PostImage("https://www.chiefdelphi.com/uploads/optimized/a_690.png",
+                  "https://www.chiefdelphi.com/uploads/original/a.png", "intake"),
+        PostImage("https://example.com/b.png", "https://example.com/b.png", ""),
+    ]
     assert html_to_mrkdwn(html, BASE) == ""
 
 
-def test_first_image_protocol_relative_and_none():
-    assert first_image_url('<img src="//cdn.example.com/c.jpg">', BASE) == "https://cdn.example.com/c.jpg"
-    assert first_image_url("<p>no pictures</p>", BASE) is None
+def test_post_images_skips_quotes_avatars_and_video_previews():
+    html = (
+        '<aside class="quote"><div class="title"><img class="avatar" src="/a.png"> bob:</div>'
+        '<blockquote><p><img src="/quoted.png"></p></blockquote></aside>'
+        '<div class="youtube-onebox lazy-video-container"><a class="video-thumbnail" href="https://youtu.be/x">'
+        '<img class="youtube-thumbnail" src="https://i.ytimg.com/vi/x/hq.jpg"></a></div>'
+        '<aside class="onebox"><img src="https://site.example/preview.png"></aside>'
+    )
+    assert post_images(html, BASE) == []
+
+
+def test_post_images_protocol_relative_dedupe_and_none():
+    html = '<img src="//cdn.example.com/c.jpg"><img src="//cdn.example.com/c.jpg">'
+    assert [i.url for i in post_images(html, BASE)] == ["https://cdn.example.com/c.jpg"]
+    assert post_images("<p>no pictures</p>", BASE) == []
+
+
+def test_slack_can_show_image_types():
+    assert PostImage("https://x.org/a.PNG", "").slack_can_show
+    assert PostImage("https://x.org/a.jpeg?v=2", "").slack_can_show
+    assert PostImage("https://x.org/render", "").slack_can_show  # no extension: let Slack try
+    assert not PostImage("https://x.org/a.webp", "").slack_can_show
 
 
 def test_truncate_short_text_unchanged():
@@ -77,20 +100,37 @@ def test_truncate_closes_code_block():
     assert out.count("```") == 2
 
 
-def test_reply_text_layout():
-    post = {
-        "name": "Ada T",
-        "username": "cmdada",
-        "created_at": "2026-11-09T00:13:34.104Z",
-        "post_number": 3,
-        "cooked": '<p>Day one done.</p><div class="lightbox-wrapper"><a class="lightbox" href="/uploads/x.png"><img src="/uploads/x_s.png"></a></div>',
-    }
-    assert reply_text(post, 526004, "ri3d-at-lssu-2027-build-thread", BASE, 1500) == (
+def _post(cooked, number=3):
+    return {"name": "Ada T", "username": "cmdada", "created_at": "2026-11-09T00:13:34.104Z",
+            "post_number": number, "cooked": cooked}
+
+
+def test_reply_layout_with_image():
+    cooked = ('<p>Day one done.</p><div class="lightbox-wrapper"><a class="lightbox" '
+              'href="/uploads/x.png"><img src="/uploads/x_s.png"></a></div>')
+    reply = reply_message(_post(cooked), 526004, "ri3d-at-lssu-2027-build-thread", BASE, 1500)
+    assert reply.text == (
         "*Ada T* (@cmdada) · <!date^1794183214^{date_short_pretty} at {time}|2026-11-09 00:13 UTC>\n"
         "Day one done.\n"
-        "https://www.chiefdelphi.com/uploads/x.png\n"
         "<https://www.chiefdelphi.com/t/ri3d-at-lssu-2027-build-thread/526004/3|View post #3 on Chief Delphi>"
     )
+    assert reply.images == [PostImage("https://www.chiefdelphi.com/uploads/x_s.png",
+                                      "https://www.chiefdelphi.com/uploads/x.png", "")]
+
+
+def test_reply_caps_images_and_notes_the_rest():
+    cooked = "".join(f'<p><img src="/u/{i}.jpg"></p>' for i in range(7))
+    reply = reply_message(_post(cooked), 1, "t", BASE, 1500, max_images=4)
+    assert [i.url for i in reply.images] == [f"{BASE}/u/{i}.jpg" for i in range(4)]
+    assert "_+3 more images on Chief Delphi_" in reply.text
+    one_more = reply_message(_post(cooked), 1, "t", BASE, 1500, max_images=6)
+    assert "_+1 more image on Chief Delphi_" in one_more.text
+
+
+def test_reply_links_images_slack_cannot_show():
+    reply = reply_message(_post('<p>hi</p><img src="/u/a.webp">'), 1, "t", BASE, 1500)
+    assert reply.images == []
+    assert f"<{BASE}/u/a.webp|Image>" in reply.text
 
 
 def test_slack_dates_render_in_reader_time_zone_with_utc_fallback():

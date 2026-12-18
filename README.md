@@ -118,6 +118,10 @@ to catch up. After that, each run only posts what is new.
    topic gets a parent message, then every post as a threaded reply. After new replies, the parent
    is updated with `chat.update` to show the post count and latest activity. Small-action posts
    (such as "topic closed") are skipped. Edits and deletions are ignored.
+   Each reply shows up to `max_images_per_post` of the post's pictures (default 4) as Slack image
+   blocks, with a "+N more images on Chief Delphi" note if there are more. Video previews, emoji
+   and quoted posts' images are left out. If Slack can't load an image, or it's a type Slack
+   can't display (such as .webp), it's posted as an "Image" link instead.
 4. **State.** `state.json` maps `topic_id → {channel, thread_ts, last_post_number}`. It is saved
    after every reply and every topic, so an interrupted run resumes where it stopped. The workflow
    commits it back to the repo at the end of every run, including failed ones.

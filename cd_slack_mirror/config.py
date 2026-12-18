@@ -52,6 +52,7 @@ class Config:
     slack_interval: float
     max_messages_per_run: int
     post_text_max_chars: int
+    max_images_per_post: int
     state_file: str
     rules: Rules
 
@@ -110,6 +111,7 @@ def load_config(path: str | Path) -> Config:
         slack_interval=float(s.get("min_interval_seconds", 1.1)),
         max_messages_per_run=int(s.get("max_messages_per_run", 300)),
         post_text_max_chars=int(s.get("post_text_max_chars", 1500)),
+        max_images_per_post=int(s.get("max_images_per_post", 4)),
         state_file=raw.get("state_file", "state.json"),
         rules=build_rules(raw),
     )

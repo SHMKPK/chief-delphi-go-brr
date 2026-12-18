@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from .config import Config, load_config, parse_date
 from .discourse import Discourse, DiscourseError
-from .formatting import parent_text, reply_text
+from .formatting import parent_text, reply_message
 from .matching import extract_team, match_topic
 from .slack import Slack, SlackError
 from .state import State
@@ -70,8 +70,8 @@ class Syncer:
     def budget_left(self) -> int:
         return self.max_messages - self.stats.messages
 
-    def _post(self, channel: str, text: str, thread_ts: str | None = None) -> str:
-        ts = self.slack.post_message(channel, text, thread_ts)
+    def _post(self, channel: str, text: str, thread_ts: str | None = None, images=()) -> str:
+        ts = self.slack.post_message(channel, text, thread_ts, images=images)
         self.stats.messages += 1
         return ts
 
@@ -174,8 +174,9 @@ class Syncer:
             if self.budget_left <= 0:
                 self.stats.deferred_topics += 1
                 break
-            text = reply_text(post, topic_id, topic["slug"], base, self.cfg.post_text_max_chars)
-            self._post(channel, text, thread_ts)
+            reply = reply_message(post, topic_id, topic["slug"], base,
+                                  self.cfg.post_text_max_chars, self.cfg.max_images_per_post)
+            self._post(channel, reply.text, thread_ts, images=reply.images)
             posted += 1
             last = post["post_number"]
             self.state.set(topic_id, channel, thread_ts, last)

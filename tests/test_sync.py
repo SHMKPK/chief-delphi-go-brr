@@ -45,8 +45,9 @@ class FakeSlack:
     def __init__(self):
         self.posted, self.updated = [], []
 
-    def post_message(self, channel, text, thread_ts=None):
+    def post_message(self, channel, text, thread_ts=None, images=()):
         self.posted.append((channel, text, thread_ts))
+        self.images = getattr(self, "images", []) + [list(images)]
         return f"ts{len(self.posted)}"
 
     def update_message(self, channel, ts, text):
@@ -213,3 +214,84 @@ def test_only_topics_skips_discovery_and_rules(tmp_path):
     stats = syncer.run()
     assert stats.new_topics == 1 and len(slack.posted) == 3
     assert slack.posted[0][0] == "CBUILD"
+
+
+
+# --- image blocks -------------------------------------------------------------
+
+from cd_slack_mirror.mrkdwn import PostImage  # noqa: E402
+
+
+def capture_posts(monkeypatch, slack, responses):
+    sent = []
+    monkeypatch.setattr("cd_slack_mirror.slack.time.sleep", lambda s: None)
+
+    def fake_post(url, json=None, **kwargs):
+        sent.append(json)
+        return responses.pop(0)
+
+    monkeypatch.setattr(slack.session, "post", fake_post)
+    return sent
+
+
+IMG_A = PostImage("https://cd.org/a_s.png", "https://cd.org/a.png", "arm")
+IMG_B = PostImage("https://cd.org/b_s.png", "https://cd.org/b.png", "")
+TEXT = "*Ada* · today\nBody text\n<https://cd.org/t/x/1/3|View post #3 on Chief Delphi>"
+
+
+def test_images_sent_as_image_blocks(monkeypatch):
+    slack = Slack("xoxb-test", min_interval=0)
+    sent = capture_posts(monkeypatch, slack, [FakeResponse(200, {"ok": True, "ts": "1.1"})])
+    assert slack.post_message("C1", TEXT, "9.9", images=[IMG_A, IMG_B]) == "1.1"
+    blocks = sent[0]["blocks"]
+    assert blocks[0] == {"type": "section", "text": {"type": "mrkdwn", "text": TEXT}}
+    assert blocks[1] == {"type": "image", "image_url": "https://cd.org/a_s.png", "alt_text": "arm"}
+    assert blocks[2]["image_url"] == "https://cd.org/b_s.png"
+    assert blocks[2]["alt_text"] == "Image from the Chief Delphi post"
+    assert sent[0]["text"] == TEXT and sent[0]["thread_ts"] == "9.9"
+
+
+def test_no_images_means_plain_text_message(monkeypatch):
+    slack = Slack("xoxb-test", min_interval=0)
+    sent = capture_posts(monkeypatch, slack, [FakeResponse(200, {"ok": True, "ts": "1.1"})])
+    slack.post_message("C1", TEXT)
+    assert "blocks" not in sent[0]
+
+
+def test_bad_image_is_dropped_and_linked(monkeypatch):
+    slack = Slack("xoxb-test", min_interval=0)
+    rejected = FakeResponse(200, {"ok": False, "error": "invalid_blocks", "response_metadata": {
+        "messages": ["[ERROR] downloading image failed [json-pointer:/blocks/2/image_url]"]}})
+    sent = capture_posts(monkeypatch, slack, [rejected, FakeResponse(200, {"ok": True, "ts": "2.2"})])
+    assert slack.post_message("C1", TEXT, images=[IMG_A, IMG_B]) == "2.2"
+    retry = sent[1]
+    assert [b["image_url"] for b in retry["blocks"] if b["type"] == "image"] == ["https://cd.org/a_s.png"]
+    assert retry["text"].splitlines()[-2:] == [
+        "<https://cd.org/b.png|Image>", "<https://cd.org/t/x/1/3|View post #3 on Chief Delphi>"]
+
+
+def test_unexplained_block_error_drops_all_images(monkeypatch):
+    slack = Slack("xoxb-test", min_interval=0)
+    rejected = FakeResponse(200, {"ok": False, "error": "invalid_blocks"})
+    sent = capture_posts(monkeypatch, slack, [rejected, FakeResponse(200, {"ok": True, "ts": "3.3"})])
+    assert slack.post_message("C1", TEXT, images=[IMG_A, IMG_B]) == "3.3"
+    assert "blocks" not in sent[1]
+    assert "<https://cd.org/a.png|Image>\n<https://cd.org/b.png|Image>" in sent[1]["text"]
+
+
+def test_long_text_split_into_sections():
+    from cd_slack_mirror.slack import SECTION_LIMIT, _sections
+
+    text = "\n".join(["x" * 1000] * 7)
+    sections = _sections(text)
+    assert len(sections) > 1
+    assert all(len(s["text"]["text"]) <= SECTION_LIMIT for s in sections)
+    assert "\n".join(s["text"]["text"] for s in sections) == text
+
+
+def test_sync_passes_images_through(tmp_path):
+    topic, posts = make_topic(n_posts=1)
+    posts[1001]["cooked"] = '<p>robot</p><img src="/uploads/r.jpg">'
+    syncer, slack, state = make_syncer(tmp_path, topic, posts)
+    syncer.sync_topic(topic, "build")
+    assert slack.images[1] == [PostImage(f"{BASE}/uploads/r.jpg", f"{BASE}/uploads/r.jpg", "")]

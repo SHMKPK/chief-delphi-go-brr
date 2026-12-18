@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 from .config import parse_date
 from .matching import tag_names
-from .mrkdwn import escape, first_image_url, html_to_mrkdwn, link_label, truncate
+from .mrkdwn import PostImage, escape, html_to_mrkdwn, link_label, post_images, truncate
 
 
 def fmt_datetime(value: str) -> str:
@@ -60,20 +62,34 @@ def parent_text(topic: dict, base_url: str, category_name: str | None, team: str
     ])
 
 
-def reply_text(post: dict, topic_id: int, slug: str, base_url: str, max_chars: int) -> str:
+@dataclass
+class Reply:
+    text: str
+    images: list[PostImage] = field(default_factory=list)  # shown as Slack image blocks
+
+
+def reply_message(post: dict, topic_id: int, slug: str, base_url: str, max_chars: int,
+                  max_images: int = 4) -> Reply:
     name = (post.get("name") or "").strip()
     username = post.get("username") or "unknown"
     author = f"*{escape(name)}* (@{escape(username)})" if name else f"*@{escape(username)}*"
 
     cooked = post.get("cooked") or ""
     body = truncate(html_to_mrkdwn(cooked, base_url), max_chars)
-    image = first_image_url(cooked, base_url)
     link = post_url(base_url, slug, topic_id, post["post_number"])
+
+    all_images = post_images(cooked, base_url)
+    shown = all_images[:max_images]
+    blocks = [img for img in shown if img.slack_can_show]
+    as_links = [img for img in shown if not img.slack_can_show]  # e.g. .webp, which Slack can't display
+    hidden = len(all_images) - len(shown)
 
     parts = [f"{author} · {slack_datetime(post['created_at'])}"]
     if body:
         parts.append(body)
-    if image:
-        parts.append(image)
+    parts += [f"<{img.full_url}|Image>" for img in as_links]
+    if hidden:
+        plural = "image" if hidden == 1 else "images"
+        parts.append(f"_+{hidden} more {plural} on Chief Delphi_")
     parts.append(f"<{link}|View post #{post['post_number']} on Chief Delphi>")
-    return "\n".join(parts)
+    return Reply(text="\n".join(parts), images=blocks)

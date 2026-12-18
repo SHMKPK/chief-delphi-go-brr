@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import re
-from urllib.parse import urljoin
+from dataclasses import dataclass
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup, NavigableString, Tag
 
 # Images that are decoration, not content.
-_SKIP_IMG_CLASSES = {"emoji", "avatar", "site-icon", "onebox-avatar", "thumbnail"}
+_SKIP_IMG_CLASSES = {"emoji", "avatar", "site-icon", "onebox-avatar", "thumbnail", "youtube-thumbnail"}
+
+# File types Slack can show in an image block. Other types are posted as links instead.
+_SLACK_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif"}
 
 
 def escape(text: str) -> str:
@@ -174,19 +178,44 @@ def html_to_mrkdwn(html: str, base_url: str) -> str:
     return conv.restore(_tidy(conv.children(soup)))
 
 
-def first_image_url(html: str, base_url: str) -> str | None:
-    """URL of the first content image (full size when Discourse provides a lightbox link)."""
+@dataclass
+class PostImage:
+    url: str       # what Slack displays: Discourse's resized copy when there is one
+    full_url: str  # the original upload, linked when Slack can't display the image
+    alt: str = ""
+
+    @property
+    def slack_can_show(self) -> bool:
+        path = urlparse(self.url).path.lower()
+        ext = path[path.rfind("."):] if "." in path.rsplit("/", 1)[-1] else ""
+        return ext == "" or ext in _SLACK_IMAGE_EXTS
+
+
+def _is_preview(class_value) -> bool:
+    return bool(class_value) and ("onebox" in class_value or "lazy-video" in class_value)
+
+
+def post_images(html: str, base_url: str) -> list[PostImage]:
+    """Content images of a post, in order: no emoji, avatars, quoted posts or link previews."""
     soup = BeautifulSoup(html or "", "html.parser")
+    images: list[PostImage] = []
+    seen: set[str] = set()
     for img in soup.find_all("img"):
         if set(img.get("class") or []) & _SKIP_IMG_CLASSES:
             continue
-        if img.find_parent("aside", class_="quote") or img.find_parent(class_="onebox-avatar"):
+        if img.find_parent("aside", class_="quote") or img.find_parent(class_=_is_preview):
+            continue
+        src = img.get("src") or ""
+        if not src or src.startswith("data:"):
             continue
         lightbox = img.find_parent("a", class_="lightbox")
-        url = (lightbox.get("href") if lightbox else None) or img.get("src")
-        if url and not url.startswith("data:"):
-            return urljoin(base_url + "/", url)
-    return None
+        url = urljoin(base_url + "/", src)
+        full_url = urljoin(base_url + "/", (lightbox.get("href") if lightbox else None) or src)
+        if full_url in seen:
+            continue
+        seen.add(full_url)
+        images.append(PostImage(url=url, full_url=full_url, alt=(img.get("alt") or "").strip()))
+    return images
 
 
 def truncate(text: str, limit: int) -> str:
