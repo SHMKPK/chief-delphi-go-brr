@@ -72,7 +72,7 @@
   "525643": {
     "channel": "C0CTBJP165V",
     "thread_ts": "1797566799.934739",
-    "last_post_number": 3
+    "last_post_number": 5
   },
   "525849": {
     "channel": "C0CTBJP165V",
@@ -172,7 +172,7 @@
   "527020": {
     "channel": "C0CTBJP165V",
     "thread_ts": "1797567726.325669",
-    "last_post_number": 9
+    "last_post_number": 11
   },
   "527087": {
     "channel": "C0CTBJP165V",
@@ -202,6 +202,16 @@
   "527278": {
     "channel": "C0CTBJP165V",
     "thread_ts": "1797716910.496129",
+    "last_post_number": 2
+  },
+  "527291": {
+    "channel": "C0CTBJP165V",
+    "thread_ts": "1797744417.200439",
+    "last_post_number": 2
+  },
+  "527295": {
+    "channel": "C0CTR4KHYG6",
+    "thread_ts": "1797744421.627609",
     "last_post_number": 1
   }
 }
