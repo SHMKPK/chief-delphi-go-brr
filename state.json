@@ -22,7 +22,7 @@
   "521559": {
     "channel": "C0CTBJP165V",
     "thread_ts": "1797566499.621339",
-    "last_post_number": 112
+    "last_post_number": 113
   },
   "522511": {
     "channel": "C0CTBJP165V",
@@ -307,6 +307,11 @@
   "527647": {
     "channel": "C0CTR4KHYG6",
     "thread_ts": "1798830146.746639",
+    "last_post_number": 3
+  },
+  "527651": {
+    "channel": "C0CTBJP165V",
+    "thread_ts": "1798850512.395339",
     "last_post_number": 1
   }
 }
